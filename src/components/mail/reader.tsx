@@ -1,7 +1,8 @@
 "use client";
 
+import { useState } from "react";
 import {
-  Archive, ArrowLeft, ChevronDown, LoaderCircle, Mail, MailOpen,
+  Archive, ArrowLeft, Check, ChevronDown, Copy, LoaderCircle, Mail, MailOpen,
   Reply, RotateCcw, Send, ShieldAlert, Star, Tag, Trash2,
 } from "lucide-react";
 import { displayDate, plainText, senderParts } from "@/lib/mail-format";
@@ -37,9 +38,31 @@ function emailDocument(html: string, styles: string) {
   return `<!doctype html><html><head>${head}</head><body>${content}</body></html>`;
 }
 
+
+function findVerificationCode(message: MailMessage) {
+  if (message.source !== "RECEIVED") return null;
+
+  const content = `${message.subject}\n${plainText(message)}`;
+  const token = "([A-Z0-9][A-Z0-9 -]{2,8}[A-Z0-9])";
+  const patterns = [
+    new RegExp(`(?:verification|security|one[- ]time|login|sign[- ]in|confirmation|authentication|auth)\\s*(?:code|passcode|pin)?\\s*(?:is|:|：|#|-)?\\s*${token}`, "i"),
+    new RegExp(`(?:code|passcode|pin)\\s*(?:is|:|：|#|-)?\\s*${token}`, "i"),
+    new RegExp(`${token}\\s*(?:is your|is the)\\s*(?:verification|security|login|confirmation)?\\s*(?:code|passcode|pin)`, "i"),
+  ];
+
+  for (const pattern of patterns) {
+    const match = content.match(pattern);
+    const code = match?.[1]?.trim().replace(/\\s+/g, "");
+    if (code && code.length >= 4 && code.length <= 10 && /\\d/.test(code)) return code;
+  }
+  return null;
+}
+
 export function Reader({
   message, loading, labels, labelMenuOpen, onLabelMenu, onBack, onReply, onForward, onUpdate,
 }: Props) {
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
+
   if (!message) {
     return (
       <article className="reader">
@@ -52,6 +75,7 @@ export function Reader({
   }
 
   const sender = senderParts(message.from);
+  const verificationCode = findVerificationCode(message);
   const inTrash = message.state.folder === "TRASH";
   const renderableHtml = message.html?.replace(
     /<img\b(?=[^>]*(?:width\s*=\s*["']?[01](?:["'\s>])|height\s*=\s*["']?[01](?:["'\s>])|style\s*=\s*["'][^"']*display\s*:\s*none|class\s*=\s*["'][^"']*(?:tracking|pixel|open)[^"']*["']|src\s*=\s*["'][^"']*\/tr\/op\/))[^>]*>/gi,
@@ -65,6 +89,16 @@ export function Reader({
   const emailStyles = isRichEmail
     ? "html{color-scheme:dark;background:#fff;filter:invert(.92) hue-rotate(180deg)}body{margin:0;padding:32px;background:#fff;font-family:Arial,sans-serif;overflow-wrap:anywhere}img,picture,video,svg{max-width:100%;height:auto;filter:invert(1) hue-rotate(180deg)}"
     : "html,body{color-scheme:dark;background:#111318!important;color:#dfe2e8!important}body{margin:0;padding:32px;font-family:Arial,sans-serif;line-height:1.7;overflow-wrap:anywhere}body *{background:transparent!important;color:#dfe2e8!important;-webkit-text-fill-color:#dfe2e8!important;opacity:1!important;box-shadow:none!important;text-shadow:none!important}a,a *{color:#aaa4ff!important;-webkit-text-fill-color:#aaa4ff!important}";
+
+  async function copyVerificationCode() {
+    if (!verificationCode) return;
+    try {
+      await navigator.clipboard.writeText(verificationCode);
+      setCopiedCode(verificationCode);
+    } catch {
+      setCopiedCode(null);
+    }
+  }
   return (
     <article className="reader">
       <div className="reader-actions">
@@ -117,6 +151,19 @@ export function Reader({
           <time>{displayDate(message.created_at)}</time>
           <button className="icon-button" onClick={onReply} aria-label="Reply"><Reply size={17} /></button>
         </div>
+
+        {verificationCode && (
+          <section className="verification-code-card" aria-label="Verification code">
+            <div className="verification-code-copy">
+              <span className="verification-code-label">Possible verification code</span>
+              <strong className="verification-code-value">{verificationCode}</strong>
+            </div>
+            <button className="verification-copy-button" onClick={copyVerificationCode}>
+              {copiedCode === verificationCode ? <Check size={16} /> : <Copy size={16} />}
+              {copiedCode === verificationCode ? "Copied" : "Copy code"}
+            </button>
+          </section>
+        )}
         <div className="message-body">
           {renderableHtml ? (
             <iframe
