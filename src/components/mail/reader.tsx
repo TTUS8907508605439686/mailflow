@@ -52,8 +52,8 @@ function findVerificationCode(message: MailMessage) {
 
   for (const pattern of patterns) {
     const match = content.match(pattern);
-    const code = match?.[1]?.trim().replace(/\\s+/g, "");
-    if (code && code.length >= 4 && code.length <= 10 && /\\d/.test(code)) return code;
+    const code = match?.[1]?.trim().replace(/\s+/g, "");
+    if (code && code.length >= 4 && code.length <= 10 && /\d/.test(code)) return code;
   }
   return null;
 }
